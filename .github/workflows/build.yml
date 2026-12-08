@@ -1,0 +1,81 @@
+name: Kernel build
+
+on:
+  push:
+    branches:
+      - 'lineage-18.1'
+      - 'upstream-4.19.154'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build.sh (stock_defconfig)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex cpio ccache build-essential curl git zip ftp \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
+            libssl-dev libfl-dev libarchive-tools zstd wget \
+            python3 device-tree-compiler
+
+      # build.sh looks for the toolchains in ../clang and ../gas (siblings of
+      # the kernel tree), so they are unpacked next to the checkout.
+      - name: Fetch clang and GNU as prebuilts
+        run: |
+          TC_ROOT="$(dirname "$GITHUB_WORKSPACE")"
+          mkdir -p "$TC_ROOT/clang" "$TC_ROOT/gas"
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902b.tar.gz" \
+            | tar -xz -C "$TC_ROOT/clang"
+          curl -fsSL "https://android.googlesource.com/platform/prebuilts/gas/linux-x86/+archive/refs/heads/master.tar.gz" \
+            | tar -xz -C "$TC_ROOT/gas"
+          # gitiles archives lose file modes
+          chmod +x "$TC_ROOT/clang/bin/"* "$TC_ROOT/gas/"* 2>/dev/null || true
+          "$TC_ROOT/clang/bin/clang" --version
+          "$TC_ROOT/gas/aarch64-linux-gnu-as" --version | head -n 1
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ github.ref }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ github.ref }}-
+            ccache-
+
+      - name: Build
+        run: |
+          export TERM=xterm
+          export CCACHE_DIR="$HOME/.ccache"
+          ccache --max-size=2G
+          bash build.sh build
+
+      - name: Upload AnyKernel3 zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: RMX2195-AnyKernel3
+          path: AnyKernel/RMX2195-AnyKernel3.zip
+          if-no-files-found: error
+
+      - name: Print ccache stats
+        if: always()
+        run: ccache --show-stats
