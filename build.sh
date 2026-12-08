@@ -55,9 +55,13 @@ fi
 
 clang() {
 echo -e " "
-        git clone https://github.com/1ndev-ui/android_prebuilts_clang_host_linux-x86_clang-6443078 -b 11.0.1 ../clang --depth=1 
+        rm -rf ../clang ../gas
+        mkdir -p ../clang
+        curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r383902b.tar.gz" | tar -xz -C ../clang
+        chmod +x ../clang/bin/* 2>/dev/null
         git clone https://android.googlesource.com/platform/prebuilts/gas/linux-x86 -b master ../gas --depth=1 
 echo -e "Clone clang Compiler"
+../clang/bin/clang --version
 sleep 2
 }
 if [[ $1 == "-cl" || $1 == "clang" ]]; then
